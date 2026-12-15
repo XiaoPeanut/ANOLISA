@@ -809,9 +809,17 @@ clone_repo() {
             if [ -n "$(git status --porcelain)" ]; then
                 local stash_name
                 stash_name="hermes-install-autostash-$(date -u +%Y%m%d-%H%M%S)"
+                local stash_before
+                local stash_after
+                stash_before="$(git rev-parse --verify --quiet refs/stash 2>/dev/null || true)"
                 log_info "Local changes detected, stashing before update..."
                 git stash push --include-untracked -m "$stash_name"
-                autostash_ref="$(git rev-parse --verify refs/stash)"
+                stash_after="$(git rev-parse --verify --quiet refs/stash 2>/dev/null || true)"
+                # Submodule-only changes appear in git status but create no
+                # stash entry. Only restore and drop a stash this run created.
+                if [ -n "$stash_after" ] && [ "$stash_after" != "$stash_before" ]; then
+                    autostash_ref="$stash_after"
+                fi
             fi
 
             git fetch origin
