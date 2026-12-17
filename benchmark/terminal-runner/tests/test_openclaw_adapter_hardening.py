@@ -190,6 +190,91 @@ time.sleep(30)
     assert not alive, f"descendant pid {grandchild_pid} leaked after timeout"
 
 
+@pytest.mark.skipif(os.name != "posix", reason="requires POSIX fork and killpg")
+def test_sync_run_openclaw_kills_descendants_after_leader_exits_early(
+    runner: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    pid_file = tmp_path / "child.pid"
+    monkeypatch.setattr(runner.OpenClawExternalAgent, "_OPENCLAW_TIMEOUT_SEC", 1)
+    monkeypatch.setenv("OPENCLAW_TIMEOUT", "1")
+    monkeypatch.setenv("OPENCLAW_NO_OUTPUT_TIMEOUT", "10")
+    code = f"""
+import os, time
+if os.fork() == 0:
+    with open({str(pid_file)!r}, "w") as f:
+        f.write(str(os.getpid()))
+    time.sleep(30)
+    os._exit(0)
+os.write(1, b"wrapper done\\n")
+time.sleep(0.05)
+os._exit(0)
+"""
+    rc, stdout, _ = runner.OpenClawExternalAgent._sync_run_openclaw(
+        [sys.executable, "-c", code]
+    )
+    assert rc == 0
+    assert stdout == "wrapper done\n"
+    assert pid_file.is_file()
+    child_pid = int(pid_file.read_text(encoding="utf-8").strip())
+
+    deadline = time.monotonic() + 2.0
+    alive = True
+    while time.monotonic() < deadline:
+        try:
+            os.kill(child_pid, 0)
+            time.sleep(0.05)
+        except ProcessLookupError:
+            alive = False
+            break
+    assert not alive, f"descendant pid {child_pid} leaked after leader exit"
+
+
+@pytest.mark.skipif(os.name != "posix", reason="requires POSIX process groups")
+def test_kill_process_tree_signals_group_before_leader(
+    runner: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[str] = []
+
+    class FakeProc:
+        pid = 4242
+
+        def kill(self) -> None:
+            calls.append("kill")
+
+    monkeypatch.setattr(runner.os, "getpgid", lambda pid: calls.append("getpgid") or pid)
+    monkeypatch.setattr(runner.os, "getpgrp", lambda: 1)
+    monkeypatch.setattr(
+        runner.os, "killpg", lambda pgid, sig: calls.append("killpg")
+    )
+    runner._kill_process_tree(FakeProc())
+    assert calls == ["getpgid", "killpg", "kill"]
+
+
+@pytest.mark.skipif(os.name != "posix", reason="requires POSIX process groups")
+def test_kill_process_tree_uses_captured_group_after_leader_is_gone(
+    runner: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[str] = []
+
+    class FakeProc:
+        pid = 4242
+
+        def kill(self) -> None:
+            calls.append("kill")
+
+    def missing_getpgid(pid: int) -> int:
+        calls.append("getpgid")
+        raise ProcessLookupError(pid)
+
+    monkeypatch.setattr(runner.os, "getpgid", missing_getpgid)
+    monkeypatch.setattr(runner.os, "getpgrp", lambda: 1)
+    monkeypatch.setattr(
+        runner.os, "killpg", lambda pgid, sig: calls.append("killpg")
+    )
+    runner._kill_process_tree(FakeProc(), 4242)
+    assert calls == ["killpg", "kill"]
+
+
 @pytest.mark.skipif(os.name != "posix", reason="requires POSIX pipes/select")
 def test_sync_run_openclaw_enforces_stderr_byte_cap(
     runner: Any, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
