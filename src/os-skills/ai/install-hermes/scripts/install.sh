@@ -1535,6 +1535,55 @@ run_setup_wizard() {
     fi
 }
 
+_read_env_value() {
+    local key="$1"
+    local env_file="$2"
+    local line value=""
+    local found=false
+
+    if [ ! -f "$env_file" ]; then
+        return 0
+    fi
+
+    while IFS= read -r line || [ -n "$line" ]; do
+        line="${line%$'\r'}"
+        if [[ "$line" =~ ^[[:space:]]*(export[[:space:]]+)?${key}[[:space:]]*=(.*)$ ]]; then
+            value="${BASH_REMATCH[2]}"
+            value="${value#"${value%%[![:space:]]*}"}"
+            case "$value" in
+                \"*)
+                    value="${value#\"}"
+                    value="${value%%\"*}"
+                    ;;
+                \'*)
+                    value="${value#\'}"
+                    value="${value%%\'*}"
+                    ;;
+                *)
+                    if [[ "$value" == \#* ]]; then
+                        value=""
+                    else
+                        value="${value%%[[:space:]]#*}"
+                        value="${value%"${value##*[![:space:]]}"}"
+                    fi
+                    ;;
+            esac
+            found=true
+        fi
+    done < "$env_file"
+
+    if [ "$found" = true ]; then
+        printf '%s' "$value"
+    fi
+}
+
+_env_value_is_true() {
+    case "$1" in
+        [Tt][Rr][Uu][Ee]|1|[Yy][Ee][Ss]|[Oo][Nn]) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
 maybe_start_gateway() {
     # Check if any messaging platform tokens were configured
     ENV_FILE="$HERMES_HOME/.env"
@@ -1543,13 +1592,20 @@ maybe_start_gateway() {
     fi
 
     HAS_MESSAGING=false
-    for VAR in TELEGRAM_BOT_TOKEN DISCORD_BOT_TOKEN SLACK_BOT_TOKEN SLACK_APP_TOKEN WHATSAPP_ENABLED; do
-        VAL=$(grep "^${VAR}=" "$ENV_FILE" 2>/dev/null | cut -d'=' -f2-)
+    for VAR in TELEGRAM_BOT_TOKEN DISCORD_BOT_TOKEN SLACK_BOT_TOKEN SLACK_APP_TOKEN; do
+        VAL=$(_read_env_value "$VAR" "$ENV_FILE")
         if [ -n "$VAL" ] && [ "$VAL" != "your-token-here" ]; then
             HAS_MESSAGING=true
             break
         fi
     done
+
+    WHATSAPP_VAL=$(_read_env_value "WHATSAPP_ENABLED" "$ENV_FILE")
+    WHATSAPP_ENABLED=false
+    if _env_value_is_true "$WHATSAPP_VAL"; then
+        WHATSAPP_ENABLED=true
+        HAS_MESSAGING=true
+    fi
 
     if [ "$HAS_MESSAGING" = false ]; then
         return 0
@@ -1560,9 +1616,8 @@ maybe_start_gateway() {
     log_info "The gateway needs to be running for Hermes to send/receive messages."
 
     # If WhatsApp is enabled and no session exists yet, run foreground first for QR scan
-    WHATSAPP_VAL=$(grep "^WHATSAPP_ENABLED=" "$ENV_FILE" 2>/dev/null | cut -d'=' -f2-)
     WHATSAPP_SESSION="$HERMES_HOME/whatsapp/session/creds.json"
-    if [ "$WHATSAPP_VAL" = "true" ] && [ ! -f "$WHATSAPP_SESSION" ]; then
+    if [ "$WHATSAPP_ENABLED" = true ] && [ ! -f "$WHATSAPP_SESSION" ]; then
         if [ "$IS_INTERACTIVE" = true ]; then
             echo ""
             log_info "WhatsApp is enabled but not yet paired."
