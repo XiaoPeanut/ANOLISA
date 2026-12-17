@@ -96,7 +96,7 @@ import tempfile
 import time
 import uuid
 from functools import partial
-from typing import Any
+from typing import Any, Iterator
 
 from harbor.agents.base import BaseAgent
 from harbor.environments.base import BaseEnvironment
@@ -114,7 +114,14 @@ _NEGATED_TASK_COMPLETE_RE = re.compile(
     re.IGNORECASE,
 )
 _TASK_COMPLETE_TOKEN_RE = re.compile(r"\bTASK_COMPLETE\b", re.IGNORECASE)
-_FENCED_BLOCK_RE = re.compile(r"```.*?```", re.DOTALL)
+_FENCE_OPEN_RE = re.compile(r"^[ ]{0,3}(`{3,}|~{3,})([^\r\n]*)$")
+_FENCE_CLOSE_RE = re.compile(r"^[ ]{0,3}(`{3,}|~{3,})[ \t]*$")
+_SINGLE_LINE_SHELL_FENCE_RE = re.compile(
+    r"^[ ]{0,3}(`{3,}|~{3,})(?:bash|sh|shell)[ \t]+(.*?)[ \t]*(`{3,}|~{3,})[ \t]*$",
+    re.IGNORECASE,
+)
+_INLINE_SHELL_CLOSE_RE = re.compile(r"^(.*?)(`{3,}|~{3,})[ \t]*$")
+_SHELL_FENCE_LANGUAGES = {"bash", "sh", "shell"}
 _HEREDOC_OP_RE = re.compile(
     r"(?<!<)<<(?!<)(-?)\s*(?:'([A-Za-z0-9_-]+)'|\"([A-Za-z0-9_-]+)\"|\\?([A-Za-z_][A-Za-z0-9_-]*))"
 )
@@ -206,11 +213,80 @@ def _kill_process_tree(proc: subprocess.Popen[bytes]) -> None:
             pass
 
 
+def _iter_fenced_blocks(text: str) -> Iterator[tuple[str, str, int, int]]:
+    """Yield top-level CommonMark fenced blocks as ``(info, body, start, end)``.
+
+    Opening and closing fences may be indented by up to three spaces, must use
+    the same character, and a closing fence must be at least as long as its
+    opener. An unclosed fence extends to EOF. A legacy single-line shell form
+    is accepted for compatibility with older OpenClaw replies.
+    """
+    lines = text.splitlines(keepends=True)
+    index = 0
+    while index < len(lines):
+        line = lines[index].rstrip("\r\n")
+        single = _SINGLE_LINE_SHELL_FENCE_RE.match(line)
+        if single is not None:
+            opener, body, closer = single.groups()
+            if opener[0] == closer[0] and len(closer) >= len(opener):
+                yield "bash", body, index, index + 1
+                index += 1
+                continue
+
+        opening = _FENCE_OPEN_RE.match(line)
+        if opening is None:
+            index += 1
+            continue
+        fence, info = opening.groups()
+        if fence[0] == "`" and "`" in info:
+            index += 1
+            continue
+
+        language = info.strip().split(None, 1)[0].lower() if info.strip() else ""
+        if language in _SHELL_FENCE_LANGUAGES and index + 1 < len(lines):
+            inline = _INLINE_SHELL_CLOSE_RE.match(lines[index + 1].rstrip("\r\n"))
+            if inline is not None:
+                inline_body, inline_closer = inline.groups()
+                if inline_closer[0] == fence[0] and len(inline_closer) >= len(fence):
+                    yield info.strip(), inline_body, index, index + 2
+                    index += 2
+                    continue
+
+        start = index
+        index += 1
+        body: list[str] = []
+        while index < len(lines):
+            candidate = lines[index].rstrip("\r\n")
+            closing = _FENCE_CLOSE_RE.match(candidate)
+            if (
+                closing is not None
+                and closing.group(1)[0] == fence[0]
+                and len(closing.group(1)) >= len(fence)
+            ):
+                index += 1
+                break
+            body.append(lines[index])
+            index += 1
+        yield info.strip(), "".join(body), start, index
+
+
+def _strip_fenced_blocks(text: str) -> str:
+    """Remove every top-level fenced block, including unclosed blocks."""
+    lines = text.splitlines(keepends=True)
+    kept: list[str] = []
+    cursor = 0
+    for _info, _body, start, end in _iter_fenced_blocks(text):
+        kept.extend(lines[cursor:start])
+        cursor = end
+    kept.extend(lines[cursor:])
+    return "".join(kept)
+
+
 def _has_affirmative_task_complete(text: str) -> bool:
     """Return True only when *text* contains an affirmative, non-code TASK_COMPLETE signal."""
     if not text:
         return False
-    prose = _FENCED_BLOCK_RE.sub("", text)
+    prose = _strip_fenced_blocks(text)
     for line in prose.splitlines():
         if not _TASK_COMPLETE_TOKEN_RE.search(line):
             continue
@@ -1599,12 +1675,15 @@ class OpenClawExternalAgent(BaseAgent):
 
     @staticmethod
     def _extract_commands_from_text(text: str) -> list[str]:
-        blocks = re.findall(
-            r"(?im)^[ \t]*```(?:bash|sh|shell)[ \t]*\r?\n(.*?)(?:\r?\n)?[ \t]*```",
-            text,
-            re.DOTALL,
-        )
-        return [b.strip() for b in blocks if b.strip()]
+        commands: list[str] = []
+        for info, body, _start, _end in _iter_fenced_blocks(text):
+            language = info.split(None, 1)[0].lower() if info else ""
+            if language not in _SHELL_FENCE_LANGUAGES:
+                continue
+            command = body.strip()
+            if command:
+                commands.append(command)
+        return commands
 
     @staticmethod
     def _is_agent_reply(data: dict[str, Any]) -> bool:

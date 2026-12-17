@@ -344,6 +344,69 @@ def test_extract_commands_from_text_handles_crlf_indent_uppercase_and_single_lin
     assert cmds == ["echo one", "ls /app", "printf two"]
 
 
+def test_extract_commands_preserves_embedded_backticks(runner: Any) -> None:
+    text = (
+        "```bash\n"
+        "printf '```json\\n{\"ok\": true}\\n```\\n' > /app/report.md\n"
+        "```\n"
+    )
+    assert runner.OpenClawExternalAgent._extract_commands_from_text(text) == [
+        "printf '```json\\n{\"ok\": true}\\n```\\n' > /app/report.md"
+    ]
+
+
+def test_extract_commands_supports_extended_and_tilde_shell_fences(runner: Any) -> None:
+    text = (
+        "````bash\n"
+        "cat <<'EOF' > /app/README.md\n"
+        "```python\n"
+        "print(1)\n"
+        "```\n"
+        "EOF\n"
+        "````\n"
+        "~~~shell\n"
+        "echo tilde\n"
+        "~~~~\n"
+    )
+    assert runner.OpenClawExternalAgent._extract_commands_from_text(text) == [
+        "cat <<'EOF' > /app/README.md\n```python\nprint(1)\n```\nEOF",
+        "echo tilde",
+    ]
+
+
+def test_extract_commands_ignores_shell_examples_inside_non_shell_fences(
+    runner: Any,
+) -> None:
+    text = (
+        "````markdown\n"
+        "Example:\n"
+        "```bash\n"
+        "rm -rf /important\n"
+        "```\n"
+        "````\n"
+        "~~~markdown\n"
+        "```sh\n"
+        "echo also-ignored\n"
+        "```\n"
+        "~~~\n"
+    )
+    assert runner.OpenClawExternalAgent._extract_commands_from_text(text) == []
+
+
+def test_extract_commands_keeps_unclosed_shell_fence_to_eof(runner: Any) -> None:
+    text = "```bash\necho first\necho second"
+    assert runner.OpenClawExternalAgent._extract_commands_from_text(text) == [
+        "echo first\necho second"
+    ]
+
+
+def test_shorter_closing_fence_does_not_close_extended_block(runner: Any) -> None:
+    text = "````bash\necho first\n```\necho second\n````\n"
+    assert runner.OpenClawExternalAgent._extract_commands_from_text(text) == [
+        "echo first\n```\necho second"
+    ]
+
+
 def test_try_parse_json_recovers_response_after_brace_bearing_log_prefix(
     runner: Any,
 ) -> None:
@@ -367,6 +430,9 @@ def test_try_parse_json_recovers_response_after_brace_bearing_log_prefix(
         ("I cannot say TASK_COMPLETE before running tests.", False),
         ("Never emit TASK_COMPLETE without checking.", False),
         ("```bash\necho TASK_COMPLETE\n```", False),
+        ("````markdown\n```bash\necho TASK_COMPLETE\n```\n````", False),
+        ("~~~bash\necho TASK_COMPLETE\n~~~", False),
+        ("```bash\necho TASK_COMPLETE", False),
         ("Remember not to say TASK_COMPLETE early.\nTASK_COMPLETE", True),
     ],
 )
