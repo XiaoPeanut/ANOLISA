@@ -62,6 +62,17 @@ const cordisPatch = readFileSync(
 assert.match(cordisPatch, /name:\s+['"]@anolisa\/dsh-tokenless['"]/)
 assert.doesNotMatch(cordisPatch, /name:\s+\.\/dist\/index\.js/)
 
+const manifest = JSON.parse(
+  readFileSync(join(root, 'adapters/tokenless/dsh/package.json'), 'utf8'),
+)
+for (const dependency of ['@deepseek-ai/dsh-llm', '@deepseek-ai/dsh-tools']) {
+  assert.equal(
+    manifest.peerDependencies[dependency],
+    '>=0.3.0-rc.2 <0.4.0',
+    `${dependency} must accept the DSH 0.3 runtime line`,
+  )
+}
+
 function register(config = {}) {
   let callback
   let preTool
