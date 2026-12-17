@@ -86,8 +86,17 @@ listing. It does not modify configuration or checkpoint/rollback state.
 The tool description recommends a bounded first page and on-demand continuation.
 Validation covers the registered schema, exact CLI arguments and one-call
 behavior, invalid arguments, malformed responses, short/empty continuation pages,
-summary preservation, and subprocess failures. OpenClaw and the Rust protocol
-remain unchanged; pagination still requires a capable CLI and matching daemon.
+summary preservation, and subprocess failures. The Rust protocol remains
+unchanged; pagination still requires a capable CLI and matching daemon.
+
+## OpenClaw tool pagination
+
+OpenClaw uses the same opt-in `limit` / `cursor` contract. Explicit page reads
+return raw snapshot objects and `next_cursor` without replacing the full snapshot
+cache; only an unpaged list refreshes that cache. The handler preserves the
+existing workspace-generation and concurrent-deletion checks, rejects malformed
+pages and invalid arguments, and never retries a failed page as a full listing.
+OpenClaw does not expose the Hermes-only `reverse` option.
 
 
 ### Installed Hermes acceptance

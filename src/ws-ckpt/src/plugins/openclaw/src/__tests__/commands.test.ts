@@ -151,6 +151,19 @@ describe("CommandExecutor", () => {
       const exec = new CommandExecutor();
       const r = await exec.list("/ws");
       expect(r.exitCode).toBe(0);
+      expect(promisifiedMock.mock.calls[0][1]).toEqual([
+        "list", "--workspace", "/ws", "--format", "json",
+      ]);
+    });
+
+    it("forwards explicit page arguments unchanged", async () => {
+      mockSuccess('{"snapshots":[],"next_cursor":null}');
+      const exec = new CommandExecutor();
+      await exec.list("/ws", "json", { limit: 2, cursor: " opaque " });
+      expect(promisifiedMock.mock.calls[0][1]).toEqual([
+        "list", "--workspace", "/ws", "--format", "json",
+        "--limit", "2", "--cursor", " opaque ",
+      ]);
     });
   });
 

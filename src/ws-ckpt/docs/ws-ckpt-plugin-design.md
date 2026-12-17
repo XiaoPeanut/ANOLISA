@@ -134,7 +134,7 @@ Plugin 把以下七个工具用 OpenAI Function Calling 格式注册到 runtime:
 | `ws-ckpt-config` | 查看 / 更新 plugin 配置 | — | `action`, `key`, `value` |
 | `ws-ckpt-checkpoint` | 手动创建快照 | `id` | `message`, `workspace` |
 | `ws-ckpt-rollback` | 回滚到指定快照或沿 parent 链回退或预览回滚 | — | `target`, `num_ancestors`/`numAncestors`, `workspace`, `preview` |
-| `ws-ckpt-list` | 列出工作区快照；Hermes 可显式分页 | — | Hermes: `limit`, `cursor` |
+| `ws-ckpt-list` | 列出工作区快照；Hermes/OpenClaw 可显式分页 | — | Hermes: `limit`, `cursor`, `reverse`；OpenClaw: `limit`, `cursor` |
 | `ws-ckpt-diff` | 对比两个快照 | `from`, `to` | — |
 | `ws-ckpt-delete` | 删除指定快照 | `snapshot` | `workspace` |
 | `ws-ckpt-status` | 查看 daemon + 工作区状态 | — | — |
@@ -144,7 +144,9 @@ Plugin 把以下七个工具用 OpenAI Function Calling 格式注册到 runtime:
 Hermes 接收可选 `limit` / `cursor`，返回单页 `{success, snapshots, next_cursor}` JSON 字符串；
 不传这两个键时保留完整表格 `{success, output}`。显式 null 无效，游标原样传递，
 仅 `next_cursor: null` 表示完成。校验与字段保留规则见[列表分页设计](design/list-pagination_zh.md#hermes-工具分页)。
-OpenClaw 的列表接口不在此变更范围。
+OpenClaw 接收相同的 `limit` / `cursor`，但显式分页不刷新完整 snapshot cache；
+未分页列表仍刷新缓存并返回完整表格。分页响应保留原始快照对象与 `next_cursor`，
+校验与字段保留规则见[列表分页设计](design/list-pagination_zh.md#openclaw-工具分页)。
 
 ### ws-ckpt-rollback 的 DAG 祖先回退
 

@@ -8,6 +8,7 @@
 import { CommandExecutor, extractTiming } from "./commands.js";
 import { mapErrorToLLMMessage } from "./btrfs-manager.js";
 import type { AgentToolResult, OpenClawSessionContext } from "../types-shim.js";
+import type { ListOptions } from "./types.js";
 import {
   pluginState, UNAVAILABLE_MSG, defaultWorkspaceError, cwdInsideWorkspace,
   cwdInsideWorkspaceReason, workspaceRegistrationPath, rememberRollback, beginWorkspaceSetup,
@@ -210,13 +211,49 @@ async function runRollbackViaExecutor(
   }
 }
 
-export async function handleListCheckpoints(): Promise<{
+export async function handleListCheckpoints(options?: ListOptions): Promise<{
   text: string;
   isError: boolean;
 }> {
+  const paged = options !== undefined && ("limit" in options || "cursor" in options);
+  if (options && "limit" in options) {
+    if (typeof options.limit !== "number" || !Number.isInteger(options.limit) || options.limit < 1 || options.limit > 10000) {
+      return { text: "'limit' must be an integer from 1 to 10000", isError: true };
+    }
+  }
+  if (options && "cursor" in options) {
+    if (typeof options.cursor !== "string" || !options.cursor) {
+      return { text: "'cursor' must be a non-empty string", isError: true };
+    }
+  }
+
   const workspaceError = defaultWorkspaceError();
   if (workspaceError) {
     return { text: workspaceError, isError: true };
+  }
+  if (paged) {
+    const pageOptions: ListOptions = {};
+    if (options && "limit" in options) pageOptions.limit = options.limit;
+    if (options && "cursor" in options) pageOptions.cursor = options.cursor;
+    try {
+      const manager = pluginState.manager!;
+      const store = manager.getStore();
+      const deletions = store.deletionCount;
+      const page = await manager.listCheckpointPage(pageOptions);
+      if (deletions !== store.deletionCount) {
+        return {
+          text: JSON.stringify({ success: false, error: "Checkpoint deleted while listing. Retry to get the current list." }),
+          isError: true,
+        };
+      }
+      return {
+        text: JSON.stringify({ success: true, snapshots: page.snapshots, next_cursor: page.nextCursor }),
+        isError: false,
+      };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      return { text: JSON.stringify({ success: false, error: message }), isError: true };
+    }
   }
   try {
     const manager = pluginState.manager!;

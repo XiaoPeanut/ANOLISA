@@ -25,6 +25,20 @@ export interface SnapshotInfo {
   omittedFields?: string[];
 }
 
+/** One explicit CLI page, kept separate from the full snapshot cache. */
+export interface SnapshotPage {
+  /** Raw snapshot objects from the CLI, including extension fields. */
+  snapshots: Record<string, unknown>[];
+  /** Opaque continuation cursor; null marks completion. */
+  nextCursor: string | null;
+}
+
+/** Optional explicit-page arguments for `ws-ckpt list`. */
+export interface ListOptions {
+  limit?: number;
+  cursor?: string;
+}
+
 /** Result of a checkpoint operation. */
 export interface CheckpointResult {
   /** Whether the operation succeeded. */

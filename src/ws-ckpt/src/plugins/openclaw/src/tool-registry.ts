@@ -7,6 +7,7 @@
  */
 
 import type { OpenClawPluginApi } from "../types-shim.js";
+import type { ListOptions } from "./types.js";
 import {
   handleCheckpoint,
   handleRollback,
@@ -175,11 +176,34 @@ export function registerTools(api: OpenClawPluginApi): void {
     {
       name: "ws-ckpt-list",
       description:
-        "List all snapshots managed by ws-ckpt. " +
-        "Always display the FULL untruncated table to the user.",
-      parameters: { type: "object", properties: {} },
-      async execute() {
-        const r = await handleListCheckpoints();
+        "List snapshots managed by ws-ckpt. Without paging arguments, return the " +
+        "complete table. For large histories, pass limit for one page and copy " +
+        "next_cursor unchanged into a continuation request with the same limit. " +
+        "Stop only when next_cursor is null, even if a page is short or empty. " +
+        "Paged results contain success, snapshots and next_cursor; preserve detail, " +
+        "omitted_fields and nested metadata. Always display the FULL untruncated result.",
+      parameters: {
+        type: "object",
+        properties: {
+          limit: {
+            type: "integer",
+            minimum: 1,
+            maximum: 10000,
+            description: "Maximum snapshots in one page; the byte budget may shorten it.",
+          },
+          cursor: {
+            type: "string",
+            minLength: 1,
+            description: "Opaque next_cursor from the same workspace. Pass unchanged.",
+          },
+        },
+        additionalProperties: false,
+      },
+      async execute(_toolCallId, params = {}) {
+        const options: ListOptions = {};
+        if ("limit" in params) options.limit = params.limit as number;
+        if ("cursor" in params) options.cursor = params.cursor as string;
+        const r = await handleListCheckpoints(options);
         return textToolResult(r.text, r.isError);
       },
     },

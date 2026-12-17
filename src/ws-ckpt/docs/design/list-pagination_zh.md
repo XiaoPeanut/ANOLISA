@@ -58,7 +58,14 @@ cursor，并原样传递不透明游标。仅传 cursor 时不添加 CLI limit �
 
 工具描述建议使用有数量上限的第一页，并按需续页。验证覆盖注册后的 schema、精确 CLI
 参数及单次调用、无效参数、异常响应、短页和空页的续页游标、摘要保留及子进程失败。
-OpenClaw 和 Rust 协议保持不变；分页仍需支持该功能的 CLI 和匹配的 daemon。
+Rust 协议保持不变；分页仍需支持该功能的 CLI 和匹配的 daemon。
+
+## OpenClaw 工具分页
+
+OpenClaw 使用相同的可选 `limit` / `cursor` 契约。显式分页返回原始快照对象和
+`next_cursor`，不替换完整快照缓存；只有未分页列表会刷新该缓存。handler 保留已有的
+工作区代次与并发删除检查，拒绝无效参数和异常分页响应，也不会把失败页面重试为完整列表。
+OpenClaw 不暴露 Hermes 独有的 `reverse` 选项。
 
 
 ### 已安装 Hermes 的验收

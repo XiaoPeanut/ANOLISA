@@ -247,7 +247,22 @@ CLI envelope fields such as `elapsed_secs` are ignored. The count limit does not
 override the daemon byte budget: summaries and short pages remain possible.
 Pages follow the snapshot listing's ascending order and weak consistency; they
 are not a frozen view while snapshots are created or deleted. This option changes neither checkpoint/rollback state
-nor plugin configuration. OpenClaw's list tool is unchanged.
+nor plugin configuration.
+
+### OpenClaw snapshot list pagination
+
+OpenClaw accepts the same optional `limit` and `cursor` arguments. A successful
+page is a JSON string containing
+`{"success":true,"snapshots":[...],"next_cursor":"..."}`; copy `next_cursor`
+unchanged into the next call. Only `next_cursor:null` marks completion, including
+when a page is short or empty.
+
+Without `limit` or `cursor`, OpenClaw keeps the complete table and refreshes the
+full in-memory snapshot cache. Explicit page reads never replace that cache, so
+later hooks still see the complete history. Snapshot objects retain nested
+`meta`, unknown fields, `detail:"summary"`, and `omitted_fields`. Invalid
+arguments, malformed pages, CLI errors, workspace changes, and concurrent
+deletions are reported without falling back to a full listing.
 
 For CLI pagination, see [Listing large snapshot histories](cli-reference.md#listing-large-snapshot-histories).
 

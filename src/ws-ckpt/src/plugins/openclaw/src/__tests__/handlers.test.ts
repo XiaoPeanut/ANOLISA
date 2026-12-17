@@ -140,9 +140,10 @@ describe("handlers — validation", () => {
       rollback: vi.fn(),
       getWorkspacePath: vi.fn().mockReturnValue("/ws"),
       listCheckpoints: vi.fn(),
+      listCheckpointPage: vi.fn(),
       execDiffRaw: vi.fn(),
       getStatus: vi.fn(),
-      getStore: vi.fn().mockReturnValue({ remove: vi.fn() }),
+      getStore: vi.fn().mockReturnValue({ remove: vi.fn(), deletionCount: 0 }),
     };
     pluginState.manager = mockManager as unknown as BtrfsManager;
     pluginState.environmentReady = true;
@@ -257,6 +258,53 @@ describe("handlers — validation", () => {
     expect(r.isError).toBe(false);
     expect(r.text).toContain("s1");
     expect(r.text).toContain("s2");
+  });
+
+  it("returns one explicit page with raw snapshot fields", async () => {
+    const snapshots = [{ snapshot: "s1", detail: "summary", omitted_fields: ["metadata"], meta: { nested: { keep: true } } }];
+    mockManager.listCheckpointPage.mockResolvedValue({ snapshots, nextCursor: "next" });
+    const r = await handleListCheckpoints({ limit: 2, cursor: "previous" });
+    expect(r.isError).toBe(false);
+    expect(JSON.parse(r.text)).toEqual({ success: true, snapshots, next_cursor: "next" });
+    expect(mockManager.listCheckpointPage).toHaveBeenCalledWith({ limit: 2, cursor: "previous" });
+    expect(mockManager.listCheckpoints).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { limit: 0 },
+    { limit: 10001 },
+    { limit: 1.5 },
+    { limit: "2" },
+    { limit: null },
+    { cursor: "" },
+    { cursor: 3 },
+    { cursor: null },
+  ])("rejects invalid page arguments before calling the manager: %j", async (options) => {
+    const r = await handleListCheckpoints(options as any);
+    expect(r.isError).toBe(true);
+    expect(mockManager.listCheckpointPage).not.toHaveBeenCalled();
+    expect(mockManager.listCheckpoints).not.toHaveBeenCalled();
+  });
+
+  it("returns page CLI errors as JSON without a full-list fallback", async () => {
+    mockManager.listCheckpointPage.mockRejectedValue(new Error("cursor direction mismatch"));
+    const r = await handleListCheckpoints({ limit: 2, cursor: "wrong", });
+    expect(r.isError).toBe(true);
+    expect(JSON.parse(r.text)).toEqual({ success: false, error: "cursor direction mismatch" });
+    expect(mockManager.listCheckpoints).not.toHaveBeenCalled();
+  });
+
+  it("rejects a page when a checkpoint is deleted during the read", async () => {
+    const store = { deletionCount: 0, remove: vi.fn() };
+    mockManager.getStore.mockReturnValue(store);
+    mockManager.listCheckpointPage.mockImplementation(async () => {
+      store.deletionCount += 1;
+      return { snapshots: [{ snapshot: "gone-snapshot" }], nextCursor: null };
+    });
+    const r = await handleListCheckpoints({ limit: 2 });
+    expect(r.isError).toBe(true);
+    expect(JSON.parse(r.text).error).toMatch(/retry/i);
+    expect(r.text).not.toContain("gone-snapshot");
   });
 
   it("renders a list larger than the argument limit of a single function call", async () => {

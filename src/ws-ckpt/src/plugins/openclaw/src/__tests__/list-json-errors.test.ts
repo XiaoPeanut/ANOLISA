@@ -82,6 +82,50 @@ it("keeps nonzero CLI exits as errors without parsing their stdout", async () =>
   expect(manager.getStore().getAll()[0].snapshot).toBe("snapshot-a");
 });
 
+it("reads an explicit page without replacing the full cache", async () => {
+  const cached = manager.getStore().getAll();
+  const snapshots = [{
+    snapshot: "page-only",
+    meta: { created_at: "2026-10-06T00:00:00Z", metadata: { nested: [1, 2] } },
+    detail: "summary",
+    omitted_fields: ["metadata"],
+    extension: { keep: true },
+  }];
+  executor.list.mockResolvedValue(ok(JSON.stringify({ snapshots, next_cursor: " more " })));
+
+  const page = await manager.listCheckpointPage({ limit: 2, cursor: "previous" });
+
+  expect(page).toEqual({ snapshots, nextCursor: " more " });
+  expect(manager.getStore().getAll()).toEqual(cached);
+  expect(executor.list).toHaveBeenLastCalledWith("/ws", "json", { limit: 2, cursor: "previous" });
+});
+
+it.each(["{truncated", "", "null", "[]", "{}", '{"snapshots":[]}', '{"next_cursor":null}', '{"snapshots":{},"next_cursor":null}', '{"snapshots":[null],"next_cursor":null}', '{"snapshots":[],"next_cursor":""}', '{"snapshots":[],"next_cursor":3}'])(
+  "rejects malformed page %s and preserves the last valid cache",
+  async (stdout) => {
+    const cached = manager.getStore().getAll();
+    executor.list.mockResolvedValue(ok(stdout));
+    await expect(manager.listCheckpointPage({ limit: 2 })).rejects.toThrow("Failed to list checkpoints:");
+    expect(manager.getStore().getAll()).toEqual(cached);
+  },
+);
+
+it("keeps a non-null cursor on an empty page", async () => {
+  executor.list.mockResolvedValue(ok('{"snapshots":[],"next_cursor":"still-more"}'));
+  expect(await manager.listCheckpointPage({ limit: 2 })).toEqual({
+    snapshots: [],
+    nextCursor: "still-more",
+  });
+});
+
+it("preserves page CLI errors without falling back to a full list", async () => {
+  const cached = manager.getStore().getAll();
+  executor.list.mockResolvedValue({ exitCode: 1, stdout: "[]", stderr: "cursor direction mismatch" });
+  await expect(manager.listCheckpointPage({ limit: 2, cursor: "wrong" })).rejects.toThrow("cursor direction mismatch");
+  expect(manager.getStore().getAll()).toEqual(cached);
+  expect(executor.list).toHaveBeenCalledTimes(2); // initialize + page, never a full-list retry
+});
+
 it("does not erase the cache when a successful rollback's refresh is malformed", async () => {
   executor.list.mockResolvedValue(ok("{truncated"));
   expect((await manager.rollback("snapshot-a")).success).toBe(true);

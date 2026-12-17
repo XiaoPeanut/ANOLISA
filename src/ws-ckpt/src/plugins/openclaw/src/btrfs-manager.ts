@@ -11,9 +11,11 @@ import { SnapshotStore } from "./snapshot-store.js";
 import type {
   CheckpointResult,
   CleanupResult,
+  ListOptions,
   PluginConfig,
   RollbackResult,
   SnapshotInfo,
+  SnapshotPage,
   StatusReport,
 } from "./types.js";
 
@@ -297,6 +299,34 @@ export class BtrfsManager {
     }
   }
 
+  /**
+   * Read one explicit page without replacing the full snapshot cache.
+   */
+  public async listCheckpointPage(options: ListOptions): Promise<SnapshotPage> {
+    if (!this.workspacePath) {
+      throw new Error("Workspace not initialized");
+    }
+
+    const generation = this.workspaceGeneration;
+    try {
+      const output = await this.executor.list(this.workspacePath, "json", options);
+      if (generation !== this.workspaceGeneration) {
+        throw new Error("Workspace changed while listing checkpoints. Retry with the intended workspace.");
+      }
+      if (output.exitCode !== 0) {
+        throw new Error(`Failed to list checkpoints: ${mapErrorToLLMMessage(output.stderr)}`);
+      }
+      return this.parseSnapshotPage(output.stdout);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.error(`[ws-ckpt] List page error: ${message}`);
+      if (message.startsWith("Failed to list checkpoints:")) {
+        throw error;
+      }
+      throw new Error(`Failed to list checkpoints: ${message}`);
+    }
+  }
+
   // -----------------------------------------------------------------------
   // Phase 2 extensions
   // -----------------------------------------------------------------------
@@ -561,11 +591,7 @@ export class BtrfsManager {
       throw new Error("Invalid snapshot list: expected an array");
     }
     return data.map((item: Record<string, unknown>, index: number) => {
-      if (!item || typeof item !== "object" || Array.isArray(item)
-          || typeof (item.snapshot ?? item.id) !== "string"
-          || !(item.snapshot ?? item.id)) {
-        throw new Error(`Invalid snapshot list entry at index ${index}`);
-      }
+      this.validateSnapshotListItem(item, index, "list");
       // Fields live under item.meta in the current CLI format;
       // fall back to top-level for backward compatibility.
       const meta = (item.meta ?? {}) as Record<string, unknown>;
@@ -584,6 +610,45 @@ export class BtrfsManager {
           : undefined,
       };
     });
+  }
+
+  /** Parse one explicit page while preserving raw snapshot extension fields. */
+  private parseSnapshotPage(stdout: string): SnapshotPage {
+    let data: unknown;
+    try {
+      data = JSON.parse(stdout);
+    } catch {
+      throw new Error("Invalid snapshot page JSON");
+    }
+    if (!data || typeof data !== "object" || Array.isArray(data)) {
+      throw new Error("Invalid snapshot page: expected an object");
+    }
+    const page = data as Record<string, unknown>;
+    if (!Array.isArray(page.snapshots)) {
+      throw new Error("Invalid snapshot page: 'snapshots' must be an array");
+    }
+    if (!("next_cursor" in page)) {
+      throw new Error("Invalid snapshot page: missing 'next_cursor'");
+    }
+    const nextCursor = page.next_cursor;
+    if (nextCursor !== null && (typeof nextCursor !== "string" || !nextCursor)) {
+      throw new Error("Invalid snapshot page: 'next_cursor' must be null or a non-empty string");
+    }
+    page.snapshots.forEach((item, index) => this.validateSnapshotListItem(item, index, "page"));
+    return {
+      snapshots: page.snapshots as Record<string, unknown>[],
+      nextCursor,
+    };
+  }
+
+  private validateSnapshotListItem(item: unknown, index: number, kind: "list" | "page"): void {
+    if (!item || typeof item !== "object" || Array.isArray(item)) {
+      throw new Error(`Invalid snapshot ${kind} entry at index ${index}`);
+    }
+    const record = item as Record<string, unknown>;
+    if (typeof (record.snapshot ?? record.id) !== "string" || !(record.snapshot ?? record.id)) {
+      throw new Error(`Invalid snapshot ${kind} entry at index ${index}`);
+    }
   }
 
 }

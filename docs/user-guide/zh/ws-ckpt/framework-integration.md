@@ -196,7 +196,18 @@ CLI 缺失、不支持参数、游标无效或跨工作区、daemon 故障、超
 和 `omitted_fields`；省略的字段保持不存在。`elapsed_secs` 等 CLI 顶层附加字段
 会被忽略。条目数量上限不取代 daemon 的字节预算，因此仍可能出现摘要条目和短页。
 分页沿用快照列表的升序及弱一致性：创建或删除快照期间，列表不是固定时间点的视图。
-此选项不修改 checkpoint/rollback 状态或插件配置。OpenClaw 的列表工具保持原行为。
+此选项不修改 checkpoint/rollback 状态或插件配置。
+
+### OpenClaw 快照列表分页
+
+OpenClaw 接收相同的可选 `limit` 和 `cursor`。成功响应为 JSON 字符串，内容是
+`{"success":true,"snapshots":[...],"next_cursor":"..."}`；将 `next_cursor` 原样传入
+下一次调用。只有 `next_cursor:null` 表示结束，短页或空页也不例外。
+
+未传 `limit` 或 `cursor` 时，OpenClaw 保留完整表格并刷新完整的内存快照缓存。
+显式分页读取不会替换该缓存，因此后续 hook 仍能看到完整历史。快照对象保留嵌套
+`meta`、未知字段、`detail:"summary"` 和 `omitted_fields`。参数无效、分页格式异常、
+CLI 错误、工作区变化或并发删除都会直接报告，不会回退到完整列表。
 
 CLI 分页见[查询大量快照](cli-reference.md#查询大量快照)。
 

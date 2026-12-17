@@ -32,3 +32,15 @@ describe("ws-ckpt-rollback schema", () => {
     expect(description).toContain("verified target");
   });
 });
+
+describe("ws-ckpt-list schema", () => {
+  it("exposes opt-in pagination without changing the default contract", () => {
+    const tool = registeredTool("ws-ckpt-list");
+    expect(tool.parameters.additionalProperties).toBe(false);
+    expect(tool.parameters.required ?? []).toEqual([]);
+    expect(tool.parameters.properties.limit).toMatchObject({ type: "integer", minimum: 1, maximum: 10000 });
+    expect(tool.parameters.properties.cursor).toMatchObject({ type: "string", minLength: 1 });
+    expect(tool.description).toContain("next_cursor");
+    expect(tool.description).toContain("complete table");
+  });
+});

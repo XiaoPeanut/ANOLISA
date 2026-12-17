@@ -11,7 +11,7 @@ import { writeFileSync, unlinkSync, mkdtempSync, rmdirSync } from "fs";
 import { isAbsolute, join } from "path";
 import { tmpdir } from "os";
 import { promisify } from "util";
-import type { CommandOutput } from "./types.js";
+import type { CommandOutput, ListOptions } from "./types.js";
 import { pluginState } from "./state.js";
 
 const execFileAsync = promisify(execFile);
@@ -214,15 +214,28 @@ export class CommandExecutor {
   // -----------------------------------------------------------------------
 
   /**
-   * List all snapshots for a workspace.
+   * List snapshots for a workspace.
    *
-   * Equivalent to: `ws-ckpt list --workspace <ws> [--format <fmt>]`
+   * Equivalent to:
+   * `ws-ckpt list --workspace <ws> [--format <fmt>] [--limit N] [--cursor TOKEN]`
    *
    * @param workspace - Workspace directory path.
    * @param format    - Output format: "table" or "json" (default "json").
+   * @param options   - Optional explicit-page arguments.
    */
-  public async list(workspace: string, format: "table" | "json" = "json"): Promise<CommandOutput> {
-    return this.run(["list", "--workspace", workspace, "--format", format]);
+  public async list(
+    workspace: string,
+    format: "table" | "json" = "json",
+    options: ListOptions = {},
+  ): Promise<CommandOutput> {
+    const args = ["list", "--workspace", workspace, "--format", format];
+    if (options.limit !== undefined) {
+      args.push("--limit", String(options.limit));
+    }
+    if (options.cursor !== undefined) {
+      args.push("--cursor", options.cursor);
+    }
+    return this.run(args);
   }
 
   /**
