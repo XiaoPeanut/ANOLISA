@@ -170,6 +170,7 @@ PATCH_DIFF_EXCLUDE_PATHSPECS: tuple[str, ...] = (
 _BINARY_MARKER_RE = re.compile(r"^Binary files .+ differ\s*$")
 _GIT_BINARY_PATCH_RE = re.compile(r"^GIT binary patch\s*$")
 _DIFF_HEADER_RE = re.compile(r"^diff --git a/(.*?) b/(.*?)\s*$")
+_QUOTED_DIFF_HEADER_RE = re.compile(r'^diff --git "a/(.*?)" "b/(.*?)"\s*$')
 _HUNK_RE = re.compile(r"^@@ ")
 _NEW_FILE_RE = re.compile(r"^new file mode ")
 _DEV_NULL_OLD_RE = re.compile(r"^--- /dev/null(?:\t|\s*$)")
@@ -329,15 +330,17 @@ def _extract_new_or_relocated_dest_path(header_lines: list[str]) -> str | None:
             continue
         if line.startswith("+++ b/"):
             plus_dest = _unquote_git_path(line[6:].split("\t", 1)[0])
-            continue
-
-    if not is_created:
+        if line.startswith("+++ "):
+            plus_path = _unquote_git_path(line[4:].split("\t", 1)[0])
+            if plus_path.startswith("b/"):
+                plus_dest = plus_path[2:]
+            continue    if not is_created:
         return None
     if relocated_dest is not None:
         return relocated_dest
     if plus_dest is not None:
         return plus_dest
-    diff_header = _DIFF_HEADER_RE.match(header_lines[0])
+    diff_header = _DIFF_HEADER_RE.match(header_lines[0]) or _QUOTED_DIFF_HEADER_RE.match(header_lines[0])
     if diff_header:
         return _unquote_git_path(diff_header.group(2))
     return None
