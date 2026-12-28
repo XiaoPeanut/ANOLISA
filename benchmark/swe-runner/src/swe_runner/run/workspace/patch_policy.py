@@ -13,16 +13,15 @@
 # limitations under the License.
 
 """Patch extraction policy for SWE-bench submissions."""
-        if _NEW_FILE_RE.match(line) or _DEV_NULL_OLD_RE.match(line):
-            is_created = True
-            continue
-        if line.startswith("+++ "):
-            plus_path = _unquote_git_path(line[4:].split("\t", 1)[0])
-            if plus_path.startswith("b/"):
-                plus_dest = plus_path[2:]
-            continue
 
-    if not is_created:REPO_EXCLUDE_RULES = (
+from __future__ import annotations
+
+import re
+
+# ``.git/info/exclude`` rules installed into prepared repositories before an
+# agent runs. This prevents common tooling artefacts from being staged by the
+# final ``git add -A`` while keeping the upstream repository untouched.
+REPO_EXCLUDE_RULES = (
     "# swe-runner: keep tooling side-effects out of the patch",
     ".openclaw/",
     ".runner/",
@@ -328,13 +327,14 @@ def _extract_new_or_relocated_dest_path(header_lines: list[str]) -> str | None:
             continue
         if _NEW_FILE_RE.match(line) or _DEV_NULL_OLD_RE.match(line):
             is_created = True
-            conti
-            plus_dest = _unquote_git_path(line[6:].split("\t", 1)[0])
+            continue
         if line.startswith("+++ "):
             plus_path = _unquote_git_path(line[4:].split("\t", 1)[0])
             if plus_path.startswith("b/"):
                 plus_dest = plus_path[2:]
-            continue    if not is_created:
+            continue
+
+    if not is_created:
         return None
     if relocated_dest is not None:
         return relocated_dest
@@ -356,3 +356,304 @@ def _strip_new_root_helper_sections(diff_text: str) -> str:
             continue
         kept.append(part)
     return "".join(kept)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
