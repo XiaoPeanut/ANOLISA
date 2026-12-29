@@ -11,6 +11,10 @@ use agentsight_enforcer::{EnforcementBackend, EnforcerService};
 
 fn main() -> anyhow::Result<()> {
     init_logging();
+    reject_unsupported_session_env(
+        std::env::var_os("AGENTSIGHT_SESSION_CONFIG"),
+        std::env::var_os("AGENTSIGHT_SESSION_BOOTSTRAP_FD"),
+    )?;
     #[cfg(all(
         feature = "cgroup-file-guard",
         not(any(feature = "actplane", feature = "mock-backend"))
@@ -199,6 +203,25 @@ fn serve_backend<B: EnforcementBackend>(
     Ok(())
 }
 
+/// Rejects session deployment variables unless this build supports the
+/// `cgroup-session-guard` feature, failing closed before binding any socket.
+fn reject_unsupported_session_env(
+    session_config: Option<std::ffi::OsString>,
+    session_bootstrap_fd: Option<std::ffi::OsString>,
+) -> anyhow::Result<()> {
+    if let Some(path) = session_config {
+        anyhow::bail!(
+            "AGENTSIGHT_SESSION_CONFIG={path:?}: session deployment requires cgroup-session-guard build feature; no fallback execution is permitted"
+        );
+    }
+    if let Some(fd) = session_bootstrap_fd {
+        anyhow::bail!(
+            "AGENTSIGHT_SESSION_BOOTSTRAP_FD={fd:?}: session deployment requires cgroup-session-guard build feature; no fallback execution is permitted"
+        );
+    }
+    Ok(())
+}
+
 #[cfg(not(any(
     feature = "mock-backend",
     feature = "actplane",
@@ -255,5 +278,24 @@ mod tests {
             .build();
         assert!(!logger.enabled(&debug));
         logger.flush();
+    }
+
+    #[test]
+    fn unsupported_session_env_vars_fail_closed() {
+        assert!(reject_unsupported_session_env(None, None).is_ok());
+
+        let config_err = reject_unsupported_session_env(Some("/tmp/session.json".into()), None)
+            .expect_err("AGENTSIGHT_SESSION_CONFIG must fail closed");
+        let msg = config_err.to_string();
+        assert!(msg.contains("AGENTSIGHT_SESSION_CONFIG="), "{msg}");
+        assert!(msg.contains("cgroup-session-guard"), "{msg}");
+        assert!(msg.contains("no fallback execution is permitted"), "{msg}");
+
+        let fd_err = reject_unsupported_session_env(None, Some("4".into()))
+            .expect_err("AGENTSIGHT_SESSION_BOOTSTRAP_FD must fail closed");
+        let msg = fd_err.to_string();
+        assert!(msg.contains("AGENTSIGHT_SESSION_BOOTSTRAP_FD="), "{msg}");
+        assert!(msg.contains("cgroup-session-guard"), "{msg}");
+        assert!(msg.contains("no fallback execution is permitted"), "{msg}");
     }
 }
